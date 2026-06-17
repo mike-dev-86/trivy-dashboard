@@ -1,0 +1,26 @@
+# 套件目錄（image 內會重新安裝）
+node_modules/
+
+# 建置產出
+dist/
+
+# 環境變數（本機設定不應進 image）
+.env
+.env.*
+.env.local
+.env.*.local
+
+# 版本控制
+.git/
+.gitignore
+
+# 開發工具
+.vscode/
+
+# 文件
+*.md
+README*
+
+# OS
+.DS_Store
+Thumbs.db
