@@ -1,0 +1,10 @@
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment（root 層的 docker-compose 用 .env）
+.env

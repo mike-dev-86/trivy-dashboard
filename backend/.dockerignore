@@ -1,0 +1,31 @@
+# 虛擬環境（幾百 MB，不應進 image）
+.venv/
+venv/
+env/
+
+# Python 快取
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.mypy_cache/
+
+# 環境變數（含 secrets，絕對不能進 image）
+.env
+.env.*
+
+# 版本控制
+.git/
+.gitignore
+
+# 開發工具
+.idea/
+.vscode/
+
+# 文件
+*.md
+README*
+
+# OS
+.DS_Store
+Thumbs.db
