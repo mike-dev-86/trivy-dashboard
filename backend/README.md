@@ -1,19 +1,21 @@
 # Trivy Dashboard — Backend
 
-以 FastAPI 建立的後端服務，負責接收 GitLab CI 上傳的 SBOM 掃描結果，
-解析弱點清單並提供 REST API 給前端查詢。
+以 FastAPI 建立的後端服務，負責接收 SBOM 掃描結果、解析弱點清單與套件組成，
+並提供 REST API 供前端查詢與管理。
 
 ---
 
 ## 技術棧
 
-| 項目  | 選擇                     |
-|-----|------------------------|
-| 語言  | Python 3.12            |
-| 框架  | FastAPI                |
-| 資料庫 | PostgreSQL             |
-| ORM | SQLAlchemy 2.0 (async) |
-| 認證  | GitLab OAuth2 + JWT    |
+| 項目      | 選擇                     |
+|---------|------------------------|
+| 語言      | Python 3.12            |
+| 框架      | FastAPI                |
+| 資料庫     | PostgreSQL             |
+| ORM     | SQLAlchemy 2.0 (async) |
+| 認證      | GitLab OAuth2 + JWT    |
+| 弱點嚴重程度  | NIST NVD REST API v2.0 |
+| Excel 匯出 | openpyxl              |
 
 ---
 
@@ -23,24 +25,45 @@
 backend/
 ├── app/
 │   ├── api/
-│   │   ├── auth.py            # GitLab OAuth2 登入流程
-│   │   ├── projects.py        # 專案管理
-│   │   ├── scans.py           # SBOM 上傳與掃描紀錄
-│   │   └── vulnerabilities.py # 弱點狀態管理
+│   │   ├── auth.py            # 本地帳號登入、GitLab OAuth2 流程
+│   │   ├── projects.py        # 專案管理（建立、成員）
+│   │   ├── scans.py           # SBOM 上傳、掃描紀錄、元件、匯出
+│   │   ├── vulnerabilities.py # 弱點狀態更新、備註
+│   │   └── admin.py           # 帳號管理（admin only）
 │   ├── core/
-│   │   ├── config.py          # 環境變數設定
-│   │   └── security.py        # JWT 與 API Key 驗證
+│   │   ├── config.py          # 環境變數設定（pydantic-settings）
+│   │   └── security.py        # JWT 簽發驗證、API Key 驗證、bcrypt
 │   ├── db/
-│   │   └── session.py         # 資料庫連線
+│   │   └── session.py         # 非同步 SQLAlchemy session
 │   ├── models/
-│   │   └── models.py          # SQLAlchemy 資料表定義
+│   │   └── models.py          # 資料表定義
+│   ├── schemas/
+│   │   ├── scan.py            # ScanOut、ComponentOut
+│   │   ├── vulnerability.py   # VulnerabilityOut、VulnerabilityGlobalOut
+│   │   ├── project.py         # ProjectOut、ProjectCreate
+│   │   └── ...
 │   ├── services/
-│   │   ├── sbom_parser.py     # CycloneDX JSON 解析
+│   │   ├── sbom_parser.py     # CycloneDX / SPDX 解析、套件過濾、供應商提取
+│   │   ├── nvd.py             # NIST NVD CVE 嚴重程度查詢（含快取與限速）
 │   │   └── vuln_inherit.py    # 弱點狀態繼承邏輯
-│   └── main.py                # FastAPI 應用程式進入點
+│   └── main.py
 ├── requirements.txt
 └── .env.example
 ```
+
+---
+
+## 資料模型
+
+| 資料表              | 說明                                        |
+|------------------|-------------------------------------------|
+| `users`          | 使用者帳號（本地 + GitLab）                        |
+| `projects`       | 專案（含 API Key）                             |
+| `project_members`| 專案成員關聯                                    |
+| `scan_results`   | 掃描紀錄（含 sbom_format、nvd_enriched）          |
+| `vulnerabilities`| 弱點（CVE、套件、版本、severity、status）            |
+| `sbom_components`| SBOM 套件清單（name、version、supplier、purl、type）|
+| `vuln_comments`  | 弱點備註                                      |
 
 ---
 
@@ -73,38 +96,24 @@ pip install -r requirements.txt
 
 **3. 設定環境變數**
 
-複製 `.env.example` 並填入實際值：
-
 ```bash
 cp .env.example .env
 ```
 
-`.env` 內容說明：
+`.env` 主要欄位說明：
 
 ```env
-# JWT 簽名用的 secret
-# 產生方式：python -c "import secrets; print(secrets.token_hex(32))"
-JWT_SECRET_KEY=
-
-# 資料庫連線字串（asyncpg driver）
+JWT_SECRET_KEY=          # python -c "import secrets; print(secrets.token_hex(32))"
 DATABASE_URL=postgresql+asyncpg://postgres:yourpassword@localhost:5432/trivy_dashboard
-
-# PostgreSQL 帳密，Docker Compose 啟動 DB 容器時使用
 POSTGRES_USER=postgres
 POSTGRES_PASSWORD=
 POSTGRES_DB=trivy_dashboard
-
-# GitLab 自架伺服器網址
 GITLAB_URL=https://gitlab.example.com
-
-# GitLab OAuth2 Application 設定
-# 在 GitLab Admin > Applications 建立，Redirect URI 填 /auth/callback
 GITLAB_CLIENT_ID=
 GITLAB_CLIENT_SECRET=
 GITLAB_REDIRECT_URI=http://localhost:8000/auth/callback
-
-# 前端網址（CORS 用）
 FRONTEND_URL=http://localhost:5173
+ADMIN_DEFAULT_PASSWORD=
 ```
 
 **4. 啟動服務**
@@ -113,51 +122,93 @@ FRONTEND_URL=http://localhost:5173
 uvicorn app.main:app --reload
 ```
 
-服務啟動後：
-
 - API：`http://localhost:8000`
 - Swagger UI：`http://localhost:8000/docs`
 - Health check：`http://localhost:8000/health`
 
 ---
 
-## API 說明
+## API 端點
 
 ### 認證
 
-| Method | Path             | 說明                    |
-|--------|------------------|-----------------------|
-| GET    | `/auth/gitlab`   | 導向 GitLab OAuth2 授權頁面 |
-| GET    | `/auth/callback` | GitLab 回呼，發 JWT       |
-| GET    | `/auth/me`       | 取得目前登入的使用者資訊          |
+| Method | Path               | 說明                     | 驗證   |
+|--------|--------------------|------------------------|------|
+| POST   | `/auth/login`      | 本地帳號登入，回傳 JWT          | 無    |
+| GET    | `/auth/gitlab`     | 導向 GitLab OAuth2 授權頁面  | 無    |
+| GET    | `/auth/callback`   | GitLab 回呼，發 JWT        | 無    |
+| GET    | `/auth/me`         | 取得目前登入的使用者資訊           | JWT  |
+| POST   | `/auth/change-password` | 修改密碼                | JWT  |
 
 ### 專案管理
 
-需要在 `Authorization` header 帶 `Bearer <token>`。
+| Method | Path                          | 說明              | 驗證  |
+|--------|-------------------------------|-----------------|-----|
+| GET    | `/api/projects`               | 列出有權限的專案        | JWT |
+| POST   | `/api/projects`               | 建立專案，回傳 API Key | JWT |
+| GET    | `/api/projects/{id}`          | 取得單一專案          | JWT |
+| GET    | `/api/projects/{id}/members`  | 列出成員            | JWT |
+| POST   | `/api/projects/{id}/members`  | 新增成員            | JWT |
+| DELETE | `/api/projects/{id}/members/{user_id}` | 移除成員   | JWT |
 
-| Method | Path                 | 說明              |
-|--------|----------------------|-----------------|
-| GET    | `/api/projects`      | 列出所有專案          |
-| POST   | `/api/projects`      | 新增專案，回傳 API Key |
-| GET    | `/api/projects/{id}` | 取得單一專案          |
+### 掃描與 SBOM
 
-### 掃描紀錄
-
-| Method | Path                              | 說明      | 驗證方式               |
-|--------|-----------------------------------|---------|--------------------|
-| POST   | `/api/scans/upload`               | 上傳 SBOM | `X-Api-Key` header |
-| GET    | `/api/projects/{id}/scans`        | 歷史掃描列表  | JWT                |
-| GET    | `/api/scans/{id}/vulnerabilities` | 掃描的弱點清單 | JWT                |
+| Method | Path                                    | 說明                       | 驗證           |
+|--------|-----------------------------------------|--------------------------|--------------|
+| POST   | `/api/scans/upload`                     | GitLab CI 上傳 SBOM         | X-Api-Key    |
+| POST   | `/api/projects/{id}/scans/upload`       | Web 介面上傳 SBOM            | JWT          |
+| GET    | `/api/projects/{id}/scans`             | 歷史掃描列表                   | JWT          |
+| GET    | `/api/scans/{id}`                       | 取得掃描詳情                   | JWT          |
+| GET    | `/api/scans/{id}/vulnerabilities`       | 掃描的弱點清單                  | JWT          |
+| GET    | `/api/scans/{id}/components`            | 掃描的 SBOM 套件清單            | JWT          |
+| GET    | `/api/scans/{id}/export/excel`          | 匯出 Excel（弱點 + SBOM 雙工作表）| JWT          |
 
 ### 弱點管理
 
-| Method | Path                                 | 說明     |
-|--------|--------------------------------------|--------|
-| PATCH  | `/api/vulnerabilities/{id}`          | 更新弱點狀態 |
-| POST   | `/api/vulnerabilities/{id}/comments` | 新增備註   |
-| GET    | `/api/vulnerabilities/{id}/comments` | 查詢備註   |
+| Method | Path                                   | 說明              | 驗證  |
+|--------|----------------------------------------|-----------------|-----|
+| GET    | `/api/vulnerabilities`                 | 跨專案全局弱點清單（支援篩選） | JWT |
+| PATCH  | `/api/vulnerabilities/{id}`            | 更新弱點狀態          | JWT |
+| GET    | `/api/vulnerabilities/{id}/comments`   | 查詢備註            | JWT |
+| POST   | `/api/vulnerabilities/{id}/comments`   | 新增備註            | JWT |
 
-#### 弱點狀態說明
+---
+
+## SBOM 格式支援
+
+| 格式         | 說明                              |
+|------------|---------------------------------|
+| CycloneDX  | `bomFormat: "CycloneDX"`，自動偵測   |
+| SPDX       | `spdxVersion: "SPDX-X.X"`，自動偵測 |
+
+上傳時可在 form-data 加入 `format=cyclonedx` 或 `format=spdx` 強制指定，
+或省略讓後端自動判斷（`format=auto`）。
+
+---
+
+## NVD 嚴重程度補全
+
+上傳完成後，後端觸發 **FastAPI BackgroundTasks**，
+對 `severity` 為 `null` 的弱點逐一向 NIST NVD API 查詢 CVSS 等級。
+
+- 查詢優先順序：CVSS v4.0 → v3.1 → v3.0 → v2
+- 程序內快取：同一 CVE ID 只查一次
+- 速率控制：asyncio.Semaphore + sleep(1.0)（符合免 API Key 的 5 req/30s 限制）
+- 補全完成後標記 `scan_results.nvd_enriched = true`，前端停止輪詢
+
+---
+
+## 弱點狀態繼承機制
+
+同一個專案的同一筆弱點（相同 `cve_id` + `package_name`），
+若上一次掃描已被標記為 `accepted` 或 `false_positive`，
+新一次掃描寫入時會自動繼承該狀態，不需重複人工處理。
+
+`open` 和 `resolved` 不繼承，每次掃描重新判斷。
+
+---
+
+## 弱點狀態
 
 | 狀態               | 說明        |
 |------------------|-----------|
@@ -170,36 +221,35 @@ uvicorn app.main:app --reload
 
 ## GitLab CI 串接
 
-在各專案的 `.gitlab-ci.yml` 加入以下 stage：
-
 ```yaml
 trivy-scan:
   stage: security
   image:
     name: aquasec/trivy:latest
-    entrypoint: [ "" ]
+    entrypoint: [""]
   script:
-    - trivy image $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA 
-      --format cyclonedx 
-      --output sbom.json
-    - curl -X POST https://your-dashboard/api/scans/upload 
-      -H "X-Api-Key: $DASHBOARD_API_KEY" 
-      -F "commit=$CI_COMMIT_SHA"
-      -F "branch=$CI_COMMIT_REF_NAME"
-      -F "bom=@sbom.json"
+    - trivy image $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA
+        --format cyclonedx
+        --output sbom.json
+    - curl -X POST https://your-dashboard/api/scans/upload
+        -H "X-Api-Key: $DASHBOARD_API_KEY"
+        -F "commit=$CI_COMMIT_SHA"
+        -F "branch=$CI_COMMIT_REF_NAME"
+        -F "bom=@sbom.json"
   only:
     - main
     - develop
 ```
 
-`DASHBOARD_API_KEY` 從 Dashboard 新增專案後取得，存入 GitLab CI Variables（標記為 masked）。
-
 ---
 
-## 弱點狀態繼承機制
+## 資料庫遷移注意事項
 
-同一個專案的同一筆弱點（相同 `cve_id` + `package_name`），
-若上一次掃描已被標記為 `accepted` 或 `false_positive`，
-新一次掃描寫入時會自動繼承該狀態，不需要重複人工處理。
+本專案使用 `create_all` 自動建表，不使用 Alembic。
+從舊版升級時，需手動執行：
 
-`open` 和 `resolved` 不繼承，每次掃描重新判斷。
+```sql
+ALTER TABLE scan_results ADD COLUMN IF NOT EXISTS sbom_format VARCHAR(20);
+ALTER TABLE scan_results ADD COLUMN IF NOT EXISTS nvd_enriched BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE sbom_components ADD COLUMN IF NOT EXISTS supplier VARCHAR(255);
+```
