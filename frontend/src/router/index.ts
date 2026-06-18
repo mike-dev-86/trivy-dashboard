@@ -33,6 +33,29 @@ const router = createRouter({
       component: () => import('@/views/HomeView.vue'),
       meta: { requiresAuth: true },
     },
+    {
+      path: '/vulnerabilities',
+      name: 'vulnerabilities',
+      component: () => import('@/views/VulnerabilitiesView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/projects/:id',
+      name: 'project',
+      component: () => import('@/views/ProjectDetailView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/projects/:id/scans/:scanId',
+      name: 'scan',
+      component: () => import('@/views/ScanDetailView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/:pathMatch(.*)*',
+      name: '404',
+      component: () => import('@/views/NotFoundView.vue'),
+    },
   ],
 })
 
