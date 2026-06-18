@@ -64,11 +64,14 @@ class ScanResult(Base):
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), nullable=False)
     commit_sha: Mapped[str | None] = mapped_column(String(40), nullable=True)
     branch: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    sbom_format: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    nvd_enriched: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     scanned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.now(UTC))
     raw_sbom: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
     project: Mapped["Project"] = relationship(back_populates="scans")
     vulnerabilities: Mapped[list["Vulnerability"]] = relationship(back_populates="scan_result")
+    components: Mapped[list["SbomComponent"]] = relationship(back_populates="scan_result")
 
 
 class Vulnerability(Base):
@@ -86,6 +89,20 @@ class Vulnerability(Base):
 
     scan_result: Mapped["ScanResult"] = relationship(back_populates="vulnerabilities")
     comments: Mapped[list["VulnComment"]] = relationship(back_populates="vulnerability")
+
+
+class SbomComponent(Base):
+    __tablename__ = "sbom_components"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scan_result_id: Mapped[int] = mapped_column(ForeignKey("scan_results.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    version: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    supplier: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    purl: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+
+    scan_result: Mapped["ScanResult"] = relationship(back_populates="components")
 
 
 class VulnComment(Base):

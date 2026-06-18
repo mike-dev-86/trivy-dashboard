@@ -1,11 +1,21 @@
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 
 class ProjectCreate(BaseModel):
     gitlab_project_id: int | None = None
     name: str
+
+    @field_validator("name")
+    @classmethod
+    def name_not_empty(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("專案名稱不能為空")
+        if len(v) > 100:
+            raise ValueError("專案名稱不能超過 100 個字元")
+        return v
 
 
 class ProjectOut(BaseModel):
