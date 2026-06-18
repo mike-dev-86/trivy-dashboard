@@ -7,14 +7,14 @@
 
 ## 技術棧
 
-| 層級  | 技術                              |
-|-----|---------------------------------|
-| 前端  | Vue 3 + TypeScript + Vite 5     |
-| 後端  | Python 3.12 + FastAPI           |
-| 資料庫 | PostgreSQL 16                   |
-| ORM | SQLAlchemy 2.0 (async)          |
-| 認證  | GitLab OAuth2 / 本地帳號 + JWT     |
-| 容器  | Docker Compose                  |
+| 層級  | 技術                          |
+|-----|-----------------------------|
+| 前端  | Vue 3 + TypeScript + Vite 5 |
+| 後端  | Python 3.12 + FastAPI       |
+| 資料庫 | PostgreSQL 16               |
+| ORM | SQLAlchemy 2.0 (async)      |
+| 認證  | GitLab OAuth2 / 本地帳號 + JWT  |
+| 容器  | Docker Compose              |
 
 ---
 
@@ -82,10 +82,10 @@ docker compose up --build
 
 **3. 開啟瀏覽器**
 
-| 服務        | URL                          |
-|-----------|------------------------------|
-| 前端        | http://localhost:5173        |
-| 後端 API    | http://localhost:8000        |
+| 服務         | URL                          |
+|------------|------------------------------|
+| 前端         | http://localhost:5173        |
+| 後端 API     | http://localhost:8000        |
 | Swagger UI | http://localhost:8000/docs   |
 | Health     | http://localhost:8000/health |
 
@@ -97,23 +97,23 @@ docker compose up --build
 
 首次啟動時，若資料庫中沒有任何管理員帳號，系統會自動建立：
 
-| 帳號    | 密碼                          |
-|-------|-------------------------------|
+| 帳號    | 密碼                                   |
+|-------|--------------------------------------|
 | admin | `.env` 中 `ADMIN_DEFAULT_PASSWORD` 的值 |
 
 首次登入後會強制進入修改密碼頁面。
 
 ### 角色
 
-| 角色     | 說明                              |
-|--------|---------------------------------|
-| admin  | 可管理所有帳號、存取所有專案                  |
-| member | 只能查看自己建立或被加入的專案                 |
+| 角色     | 說明              |
+|--------|-----------------|
+| admin  | 可管理所有帳號、存取所有專案  |
+| member | 只能查看自己建立或被加入的專案 |
 
 ### 登入方式
 
 | 方式            | 說明                              |
-|---------------|----------------------------------|
+|---------------|---------------------------------|
 | 本地帳號          | 管理員透過後台建立帳號，使用帳號密碼登入            |
 | GitLab OAuth2 | 使用 GitLab 帳號授權登入，自動建立 member 帳號 |
 
@@ -137,7 +137,7 @@ trivy-scan:
   stage: security
   image:
     name: aquasec/trivy:latest
-    entrypoint: [""]
+    entrypoint: [ "" ]
   script:
     - trivy image $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA
       --format cyclonedx
@@ -158,12 +158,12 @@ trivy-scan:
 
 ## 弱點狀態
 
-| 狀態               | 說明              |
-|------------------|-----------------|
-| `open`           | 尚未處理（預設）        |
-| `accepted`       | 已知風險，刻意接受       |
-| `false_positive` | 確認為誤報           |
-| `resolved`       | 已修補             |
+| 狀態               | 說明        |
+|------------------|-----------|
+| `open`           | 尚未處理（預設）  |
+| `accepted`       | 已知風險，刻意接受 |
+| `false_positive` | 確認為誤報     |
+| `resolved`       | 已修補       |
 
 同一專案的同一筆弱點（`cve_id` + `package_name`），若上次掃描已標記為 `accepted` 或 `false_positive`，新一次掃描會自動繼承該狀態。
 
